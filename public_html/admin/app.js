@@ -21882,7 +21882,7 @@ var NeNeAdmin = (() => {
   var import_react28 = __toESM(require_react(), 1);
   var import_client2 = __toESM(require_client(), 1);
 
-  // node_modules/react-router/dist/development/chunk-62JRHF6Z.mjs
+  // node_modules/react-router/dist/development/chunk-Z7SQORRT.mjs
   var React = __toESM(require_react(), 1);
   var React2 = __toESM(require_react(), 1);
   var React3 = __toESM(require_react(), 1);
@@ -22114,6 +22114,65 @@ var NeNeAdmin = (() => {
     }
     return new URL(href, base);
   }
+  var DEFAULT_NAVIGATION_URL = new URL("http://localhost");
+  function getNavigatorCurrentUrl(navigator2) {
+    if (navigator2.createURL) {
+      return navigator2.createURL("/");
+    }
+    try {
+      return new URL(navigator2.createHref("/"), DEFAULT_NAVIGATION_URL);
+    } catch {
+      return DEFAULT_NAVIGATION_URL;
+    }
+  }
+  function isSameOrigin(a, b) {
+    return a.origin === b.origin && (a.origin !== "null" || a.protocol === b.protocol && a.host === b.host);
+  }
+  function isExplicitUrl(destination, target) {
+    if (destination.startsWith("//")) {
+      return true;
+    }
+    let protocol = target.protocol.toLowerCase();
+    if (!destination.toLowerCase().startsWith(protocol)) {
+      return false;
+    }
+    return target.host === "" || destination.slice(protocol.length).startsWith("//");
+  }
+  function validateDocumentNavigationTarget(destination) {
+    let normalized = destination.replace(/[\t\n\r]/g, "");
+    let start2 = 0;
+    while (normalized.charCodeAt(start2) <= 32) start2++;
+    normalized = normalized.slice(start2);
+    if (!ABSOLUTE_URL_REGEX.test(normalized)) return;
+    let target;
+    try {
+      target = new URL(destination, DEFAULT_NAVIGATION_URL);
+    } catch {
+      return;
+    }
+    if (!isExplicitUrl(destination, target)) {
+      throw new Error("External navigation is not allowed");
+    }
+  }
+  function validateNavigationTarget(original, resolved, currentUrl, externalPolicy) {
+    let originalUrl = null;
+    try {
+      originalUrl = original == null ? null : new URL(original, currentUrl);
+    } catch {
+    }
+    let resolvedUrl = new URL(resolved, currentUrl);
+    let originalIsExternal = originalUrl != null && !isSameOrigin(originalUrl, currentUrl);
+    let resolvedIsExternal = !isSameOrigin(resolvedUrl, currentUrl);
+    if (externalPolicy === "reject") {
+      if (originalIsExternal || resolvedIsExternal) {
+        throw new Error("External navigation is not allowed");
+      }
+    } else if (resolvedIsExternal) {
+      if (originalUrl == null || !isExplicitUrl(original, originalUrl) || !isSameOrigin(originalUrl, resolvedUrl)) {
+        throw new Error("External navigation is not allowed");
+      }
+    }
+  }
   var _map;
   _map = /* @__PURE__ */ new WeakMap();
   function matchRoutes(routes, locationArg, basename = "/") {
@@ -22338,12 +22397,22 @@ var NeNeAdmin = (() => {
     }
     return matches;
   }
+  var MAX_OPTIONAL_PATH_SEGMENTS = 12;
   function matchPath(pattern, pathname) {
     if (typeof pattern === "string") {
       pattern = { path: pattern, caseSensitive: false, end: true };
     }
+    let { path } = pattern;
+    let optionalSegments = 0;
+    for (let index2 = path.indexOf("?"); index2 !== -1; index2 = path.indexOf("?", index2 + 1)) {
+      if (++optionalSegments > MAX_OPTIONAL_PATH_SEGMENTS) {
+        throw new Error(
+          `Path pattern ${JSON.stringify(path)} exceeds the limit of ${MAX_OPTIONAL_PATH_SEGMENTS} optional segments.`
+        );
+      }
+    }
     let [matcher, compiledParams] = compilePath(
-      pattern.path,
+      path,
       pattern.caseSensitive,
       pattern.end
     );
@@ -22353,13 +22422,16 @@ var NeNeAdmin = (() => {
     let match = pathname.match(matcher);
     if (!match) return null;
     let matchedPathname = match[0];
-    let pathnameBase = matchedPathname.replace(/(.)\/+$/, "$1");
+    let pathnameBase = removeTrailingSlash(matchedPathname, 1);
     let captureGroups = match.slice(1);
     let params = compiledParams.reduce(
       (memo22, { paramName, isOptional }, index2) => {
         if (paramName === "*") {
           let splatValue = captureGroups[index2] || "";
-          pathnameBase = matchedPathname.slice(0, matchedPathname.length - splatValue.length).replace(/(.)\/+$/, "$1");
+          pathnameBase = removeTrailingSlash(
+            matchedPathname.slice(0, matchedPathname.length - splatValue.length),
+            1
+          );
         }
         const value = captureGroups[index2];
         if (isOptional && !value) {
@@ -22442,7 +22514,7 @@ var NeNeAdmin = (() => {
     let pathname;
     if (toPathname) {
       toPathname = removeDoubleSlashes(toPathname);
-      if (toPathname.startsWith("/")) {
+      if (toPathname.startsWith("/") || toPathname.startsWith("\\")) {
         pathname = resolvePathname(toPathname.substring(1), "/");
       } else {
         pathname = resolvePathname(toPathname, fromPathname);
@@ -22530,7 +22602,13 @@ var NeNeAdmin = (() => {
   }
   var removeDoubleSlashes = (path) => path.replace(/[\\/]{2,}/g, "/");
   var joinPaths = (paths) => removeDoubleSlashes(paths.join("/"));
-  var removeTrailingSlash = (path) => path.replace(/\/+$/, "");
+  function removeTrailingSlash(path, minLength = 0) {
+    let end = path.length;
+    while (end > minLength && path.charCodeAt(end - 1) === 47) {
+      end--;
+    }
+    return end === path.length ? path : path.slice(0, end);
+  }
   var normalizePathname = (pathname) => removeTrailingSlash(pathname).replace(/^\/*/, "/");
   var normalizeSearch = (search) => !search || search === "?" ? "" : search.startsWith("?") ? search : "?" + search;
   var normalizeHash = (hash) => !hash || hash === "#" ? "" : hash.startsWith("#") ? hash : "#" + hash;
@@ -22769,6 +22847,12 @@ var NeNeAdmin = (() => {
         if (dataRouterContext == null && basename !== "/") {
           path.pathname = path.pathname === "/" ? basename : joinPaths([basename, path.pathname]);
         }
+        validateNavigationTarget(
+          typeof to === "string" ? to : createPath(to),
+          navigator2.createHref(path),
+          getNavigatorCurrentUrl(navigator2),
+          "reject"
+        );
         (!!options.replace ? navigator2.replace : navigator2.push)(
           path,
           options.state,
@@ -23008,7 +23092,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
     children: children2,
     error
   }) {
-    let { basename } = React2.useContext(NavigationContext);
+    let { basename, navigator: navigator2 } = React2.useContext(NavigationContext);
     if (typeof error === "object" && error && "digest" in error && typeof error.digest === "string") {
       let redirect2 = decodeRedirectErrorDigest(error.digest);
       if (redirect2) {
@@ -23016,6 +23100,12 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
         if (existingRedirect) throw existingRedirect;
         let parsed = parseToInfo(redirect2.location, basename);
         let target = parsed.absoluteURL || parsed.to;
+        validateNavigationTarget(
+          redirect2.location,
+          target,
+          getNavigatorCurrentUrl(navigator2),
+          "allow-explicit"
+        );
         if (hasInvalidProtocol(target)) {
           throw new Error("Invalid redirect location");
         }
@@ -23310,7 +23400,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
       // the router loaded. We can help them understand how to avoid that.
       `<Navigate> may be used only in the context of a <Router> component.`
     );
-    let { static: isStatic } = React3.useContext(NavigationContext);
+    let { static: isStatic, navigator: navigator2 } = React3.useContext(NavigationContext);
     warning(
       !isStatic,
       `<Navigate> must not be used on the initial render in a <StaticRouter>. This is a no-op, but you should modify your code so the <Navigate> is only ever rendered in response to some user interaction or state change.`
@@ -23323,6 +23413,12 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
       getResolveToMatches(matches),
       locationPathname,
       relative === "path"
+    );
+    validateNavigationTarget(
+      typeof to === "string" ? to : createPath(to),
+      navigator2.createHref(path),
+      getNavigatorCurrentUrl(navigator2),
+      "reject"
     );
     let jsonPath = JSON.stringify(path);
     React3.useEffect(() => {
@@ -24032,7 +24128,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
   try {
     if (isBrowser2) {
       window.__reactRouterVersion = // @ts-expect-error
-      "7.18.2";
+      "7.18.7";
     }
   } catch (e) {
   }
@@ -24166,6 +24262,8 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
         }
       }
       let isSpaLink = !(parsed.isExternal || reloadDocument);
+      let renderedHref = (isSpaLink ? maskedHref : void 0) || parsed.absoluteURL || href;
+      validateDocumentNavigationTarget(renderedHref);
       let link = (
         // eslint-disable-next-line jsx-a11y/anchor-has-content
         /* @__PURE__ */ React10.createElement(
@@ -24173,7 +24271,7 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
           {
             ...rest,
             ...prefetchHandlers,
-            href: (isSpaLink ? maskedHref : void 0) || parsed.absoluteURL || href,
+            href: renderedHref,
             onClick: isSpaLink ? handleClick : onClick,
             ref: mergeRefs(forwardedRef, prefetchRef),
             target,
@@ -24509,7 +24607,9 @@ Please change the parent <Route path="${parentPath}"> to <Route path="${parentPa
     if (basename !== "/") {
       path.pathname = path.pathname === "/" ? basename : joinPaths([basename, path.pathname]);
     }
-    return createPath(path);
+    let formAction = createPath(path);
+    validateDocumentNavigationTarget(formAction);
+    return formAction;
   }
   var SCROLL_RESTORATION_STORAGE_KEY = "react-router-scroll-positions";
   var savedScrollPositions = {};
@@ -47130,10 +47230,10 @@ use-sync-external-store/cjs/use-sync-external-store-shim/with-selector.developme
    * LICENSE file in the root directory of this source tree.
    *)
 
-react-router/dist/development/chunk-62JRHF6Z.mjs:
+react-router/dist/development/chunk-Z7SQORRT.mjs:
 react-router/dist/development/index.mjs:
   (**
-   * react-router v7.18.2
+   * react-router v7.18.7
    *
    * Copyright (c) Remix Software Inc.
    *
